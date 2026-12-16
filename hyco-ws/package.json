@@ -15,17 +15,21 @@
     "WebSockets",
     "real-time"
   ],
-  "repository" : { 
-    "type" : "git",
-    "url" : "https://github.com/Azure/azure-relay-node.git"
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Azure/azure-relay-node.git"
+  },
+  "scripts": {
+    "test": "jest --runInBand --config ./jest.config.js --detectOpenHandles",
+    "test:unit": "jest --runInBand --config ./jest.config.js --testPathPattern=\"(connectionStringBuilder|parameterValidation)\"",
+    "test:live": "jest --runInBand --forceExit --config ./jest.config.js --testPathPattern=\"(runtime|webSocket|hybridRequest)\""
   },
   "dependencies": {
-    "ws": "1.1.x",
-    "crypto": "latest",
-    "moment": "latest",
-    "util" : "latest",
-    "http" : "latest",
-    "events" : "latest"
+    "moment": "^2.31.0",
+    "ws": "^5.2.8"
+  },
+  "devDependencies": {
+    "jest": "^30.4.2"
   },
   "gypfile": true
 }

@@ -26,12 +26,8 @@
     "node": ">=0.8.0"
   },
   "dependencies": {
-    "websocket": "latest",
-    "crypto": "latest",
-    "moment": "latest",
-    "url": "latest",
-    "events": "latest",
-    "querystring": "latest"
+    "moment": "^2.31.0",
+    "websocket": "*"
   },
   "config": {
     "verbose": false

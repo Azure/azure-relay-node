@@ -168,8 +168,6 @@ Object.defineProperty(OutgoingMessage.prototype, '_headerNames', {
   }
 });
 
-
-
 OutgoingMessage.prototype.setTimeout = function setTimeout(msecs, callback) {
 
   if (callback) {
@@ -257,8 +255,13 @@ function _writeResponsePreamble(callback) {
   this.output.push(data);
   this.outputFrameBinary.push(false);
   this.outputCallbacks.push(callback);
-  this.outputSize += data.length;
+  this.outputSize += Buffer.byteLength(data);
   this._onPendingData(data.length);
+
+  if (isBufferSizeExceeded(this.outputSize)) {
+    this._assignSocket();
+    return true;
+  }
   return false;
 }
 
@@ -291,17 +294,23 @@ function _writeRaw(data, encoding, callback, fin) {
       if ( error ) {
         console.log(error);
       }
-    } );
+    });
   }
+
   // Buffer, as long as we're not destroyed.
   this.output.push(data);
   this.outputFrameBinary.push(true);
   this.outputCallbacks.push(callback);
-  this.outputSize += data.length;
+  this.outputSize += Buffer.byteLength(data, encoding);
   this._onPendingData(data.length);
+
+  if (isBufferSizeExceeded(this.outputSize)) {
+    this._assignSocket();
+    return true;
+  }
+
   return false;
 }
-
 
 OutgoingMessage.prototype._storeHeader = _storeHeader;
 function _storeHeader(statusCode, statusMessage, headers) {
@@ -564,7 +573,6 @@ OutgoingMessage.prototype.write = function write(chunk, encoding, callback) {
 };
 
 function write_(msg, chunk, encoding, callback, fromEnd) {
-  
   if (msg.finished) {
     const err = new ERR_STREAM_WRITE_AFTER_END();
     const triggerAsyncId = msg.socket ? msg.socket[async_id_symbol] : undefined;
@@ -598,9 +606,22 @@ function write_(msg, chunk, encoding, callback, fromEnd) {
   // signal the user to keep writing.
   if (chunk.length === 0) return true;
 
+
+  // When a input stream pipes to our OutgoingMessage, pipe will call this write function
+  // Returning false will cause the input stream to pause until the 'drain' event is emitted
+  // Therefore we must emit the 'drain' event AFTER this write function returns, which is why this Promise is used.
+  var writeResolve;
+  var writePromise = new Promise(function(resolve, reject) {
+    writeResolve = resolve;
+  });
+  writePromise.then(function(value) {
+    msg.emit('drain'); // Signal stream to keep writing
+  });
+
   var ret = msg._send(chunk, encoding, callback, fromEnd);
   
   debug('write ret = ' + ret);
+  writeResolve(ret);
   return ret;
 }
 
@@ -618,6 +639,10 @@ function escapeHeaderValue(value) {
 
 function onFinish(outmsg) {
   outmsg.emit('finish');
+}
+
+function isBufferSizeExceeded(messageSize) {
+  return messageSize > maxControlChannelMessageSize;
 }
 
 function onServerResponseClose() {
@@ -642,7 +667,12 @@ function onServerResponseClose() {
   if (this._httpMessage) this._httpMessage.emit('close');
 }
 
-OutgoingMessage.prototype.assignSocket = function assignSocket() {
+OutgoingMessage.prototype._assignSocket = function _assignSocket() {
+  if (this.socket && this.connection) {
+    return;
+  }
+
+  var thisPtr = this;
   var webSocket = null;
   if (this._rendezvousChannel) {
     // A rendezvous socket has been assigned
@@ -651,12 +681,15 @@ OutgoingMessage.prototype.assignSocket = function assignSocket() {
     webSocket.on('close', onServerResponseClose);
   } else {
     // No socket assigned yet, check the message size to decide between the control channel or a new rendezvous
-    if (this._contentLength <= maxControlChannelMessageSize) {
-      webSocket = this._controlChannel;
-    } else {
+    if (isBufferSizeExceeded(this.outputSize)) {
       webSocket = new WS(this._rendezvousAddress, {
         perMessageDeflate: false
       });
+      webSocket.on('open', function() {
+        thisPtr._flush();
+      });
+    } else {
+      webSocket = this._controlChannel;
     }
   }
   this.socket = webSocket;
@@ -665,7 +698,7 @@ OutgoingMessage.prototype.assignSocket = function assignSocket() {
   this._flush();
 };
 
-OutgoingMessage.prototype.detachSocket = function detachSocket(webSocket) {
+OutgoingMessage.prototype._detachSocket = function _detachSocket(webSocket) {
   assert(socket._httpMessage === this);
   socket.removeListener('close', onServerResponseClose);
   socket._httpMessage = null;
@@ -690,20 +723,14 @@ OutgoingMessage.prototype.end = function end(chunk, encoding, callback) {
     if (typeof chunk !== 'string' && !(chunk instanceof Buffer)) {
       throw new ERR_INVALID_ARG_TYPE('chunk', ['string', 'Buffer'], chunk);
     }
-    if (!this._header) {
-      var length = (typeof chunk === 'string') ? Buffer.byteLength(chunk, encoding) : chunk.length;
-      if (length <= maxControlChannelMessageSize) {
-        this._contentLength = length;
-      }
-    }
-    this.assignSocket();
+    this.outputSize += Buffer.byteLength(chunk, encoding);
+    this._assignSocket();
     write_(this, chunk, encoding, null, true);
   } else {
     if (!this._header) {
-      this._contentLength = 0;
       this._implicitHeader();
     }
-    this.assignSocket();
+    this._assignSocket();
     // force the FIN frame
     this._send('', null, null, true);
   }
@@ -757,7 +784,7 @@ OutgoingMessage.prototype._flush = function _flush() {
   var socket = this.socket;
   var ret;
 
-  if (socket && socket.writable) {
+  if (socket && socket.readyState === socket.OPEN) {
     // There might be remaining data in this.output; write it out
     ret = this._flushOutput(socket);
 
@@ -772,15 +799,16 @@ OutgoingMessage.prototype._flush = function _flush() {
 };
 
 OutgoingMessage.prototype._flushOutput = function _flushOutput(socket) {
-  var ret;
   var outputLength = this.output.length;
   if (outputLength <= 0)
-    return ret;
+    return false;
 
   var output = this.output;
   var outputCallbacks = this.outputCallbacks;
   for (var i = 0; i < outputLength; i++) {
-    ret = socket.send(output[i], { binary: this.outputFrameBinary[i], fin : false}, outputCallbacks[i]);
+    // set fin = true if it's a response JSON or the last fragment after the response ended
+    var isFin = (i === 0 || (i === outputLength - 1 && this.finished));
+    socket.send(output[i], { binary: this.outputFrameBinary[i], fin: isFin }, outputCallbacks[i]);
   }
   
   this.output = [];
@@ -788,7 +816,7 @@ OutgoingMessage.prototype._flushOutput = function _flushOutput(socket) {
   this._onPendingData(-this.outputSize);
   this.outputSize = 0;
 
-  return ret;
+  return true;
 };
 
 
