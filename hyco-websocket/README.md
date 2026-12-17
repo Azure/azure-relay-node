@@ -149,9 +149,10 @@ Constructor arguments:
 
 #### Events
 
-Just as with the stock WebSocketServer, HybridConnectionsWebSocketServer instances emit three Events
-that allow you to handle incoming requests, establish connections, and detect when a connection 
-has been closed.
+##### listening
+
+Emitted when the Relay control channel is ready, including after a reconnect.
+Call `server.close()` to stop listening without reconnecting.
 
 ##### request
 ``` JavaScript
@@ -177,13 +178,12 @@ Emitted whenever a new WebSocket connection is accepted.
 
 ##### close
 ``` JavaScript
-function(webSocketConnection, closeReason, description)
+function(server)
 ```
 
-Whenever a connection is closed for any reason, the HybridConnectionsWebSocketServer instance will emit a close event,
-passing a reference to the WebSocketConnection instance that was closed. closeReason is the numeric 
-reason status code for the connection closure, and description is a textual description of the close 
-reason, if available.  
+Emitted when the Relay control channel closes after `server.close()`. To observe
+the close reason and description for an individual client, listen for `close`
+on the `webSocketConnection` received in the `connect` event.
 
 ### HybridConnectionsWebSocketRequest
 

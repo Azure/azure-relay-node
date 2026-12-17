@@ -8,9 +8,6 @@ module.exports = {
   // Stop running tests after the first failure
   // bail: false,
 
-  // Respect "browser" field in package.json when resolving modules
-  browser: false,
-
   // The directory where Jest should store its cached dependency information
   // cacheDirectory: "C:\\Users\\clemensv\\AppData\\Local\\Temp\\jest",
 
@@ -74,7 +71,7 @@ module.exports = {
   // moduleNameMapper: {},
 
   // An array of regexp pattern strings, matched against all module paths before considered 'visible' to the module loader
-  // modulePathIgnorePatterns: [],
+  modulePathIgnorePatterns: ['<rootDir>/hyco-(https|ws)/examples/simple/package\\.json$'],
 
   // Activates notifications for test results
   // notify: false,

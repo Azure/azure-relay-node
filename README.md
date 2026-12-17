@@ -27,6 +27,22 @@ Firewalls. Hybrid Connections is based on HTTP(S) and WebSockets.
 
 See our [Contribution Guidelines](./.github/CONTRIBUTING.md).
 
+## Tests
+
+From the repository root, run `npm ci` and then `npm test` on Node.js 24.
+The suites run serially because listeners can share a Hybrid Connection.
+For a full run, configure a test namespace, Hybrid Connection path, and SAS policy
+with Send and Listen rights in both sets of environment variables:
+
+| Packages | Namespace hostname | Path | Policy name | Policy key |
+| --- | --- | --- | --- | --- |
+| `hyco-https` | `SB_HC_NAMESPACE` | `SB_HC_PATH` | `SB_HC_KEYRULE` | `SB_HC_KEY` |
+| `hyco-ws`, `hyco-websocket` | `RELAY_NAMESPACE` | `RELAY_PATH` | `RELAY_KEYRULE` | `RELAY_KEY` |
+
+The WebSocket packages skip their live tests if the `RELAY_*` settings are
+incomplete. Run `npm run test:unit` or `npm run test:live` inside either
+WebSocket package to run just those tests.
+
 ## Samples
 
 For Relay Hybrid Connections samples, see the [azure/azure-relay](https://github.com/Azure/azure-relay/tree/master/samples/Hybrid%20Connections) service repository.

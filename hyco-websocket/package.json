@@ -29,6 +29,14 @@
     "moment": "^2.31.0",
     "websocket": "*"
   },
+  "devDependencies": {
+    "jest": "^30.4.2"
+  },
+  "scripts": {
+    "test": "jest --runInBand",
+    "test:unit": "jest --runInBand test/unit",
+    "test:live": "jest --runInBand test/live"
+  },
   "config": {
     "verbose": false
   },

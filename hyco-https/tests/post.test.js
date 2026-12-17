@@ -1,4 +1,5 @@
-var https = require('..')
+var https = require('..');
+const listen = require('./listen');
 
 var ns = process.env.SB_HC_NAMESPACE ? process.env.SB_HC_NAMESPACE.replace(/^"(.*)"$/, '$1') : null;
 var path = process.env.SB_HC_PATH ? process.env.SB_HC_PATH : "a2";
@@ -31,8 +32,6 @@ function sendAndReceive(reqWriteMsgs, reqEndMsg, resWriteMsgs, resEndMsg, done) 
         resExpected = Array.isArray(resWriteMsgs) ? resWriteMsgs.reduce((total, current) => { return total + current; }) : resWriteMsgs;
     }
     resExpected += (resEndMsg) ? resEndMsg : "";
-
-    jest.setTimeout(5000); // 5 seconds timeout per test
 
     /* set up the listener */
     var uri = https.createRelayListenUri(ns, path);
@@ -67,14 +66,7 @@ function sendAndReceive(reqWriteMsgs, reqEndMsg, resWriteMsgs, resEndMsg, done) 
             });
         });
 
-    // fail we get an error
-    server.listen((err) => {
-        expect(err).toBeUndefined();
-    });
-    // fail if we get an error (we'll always get one if this triggers)
-    server.on('error', (err) => {
-        expect(err).toBeUndefined();
-    });
+    listen(server, done);
     
     /* set up the client */
     var clientUri = https.createRelayHttpsUri(ns, path);
@@ -102,8 +94,6 @@ function sendAndReceive(reqWriteMsgs, reqEndMsg, resWriteMsgs, resEndMsg, done) 
             res.on('end', () => {
                 expect(chunks.length).toBe(Buffer.byteLength(resExpected));
                 expect(chunks).toBe(resExpected);
-                server.close();
-                jest.clearAllTimers();
                 done();
             });
         }).on('error', (e) => {

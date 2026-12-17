@@ -1,7 +1,7 @@
-var https = require('..')
+var https = require('..');
+const listen = require('./listen');
 
 var totalRequests = 10; // Total requests to send over the test
-jest.setTimeout(5000 + (totalRequests * 200)); // Expect 5 seconds + 5 requests per second
 
 test('HTTPS GET', (done) => {
     var ns = process.env.SB_HC_NAMESPACE ? process.env.SB_HC_NAMESPACE.replace(/^"(.*)"$/, '$1') : null;
@@ -30,14 +30,7 @@ test('HTTPS GET', (done) => {
             listenerCount++;
         });
 
-    // fail we get an error
-    server.listen((err) => {
-        expect(err).toBeUndefined();
-    });
-    // fail if we get an error (we'll always get one if this triggers)
-    server.on('error', (err) => {
-        expect(err).toBeUndefined();
-    });
+    listen(server, done);
 
     /* set up the client */
     var clientUri = https.createRelayHttpsUri(ns, path);
@@ -62,7 +55,6 @@ test('HTTPS GET', (done) => {
                 res.on('end', () => {
                     senderCount++;
                     if (listenerCount == totalRequests && senderCount == totalRequests) {
-                        server.close();
                         done();
                     }
                 });
