@@ -1,5 +1,7 @@
+var https = require('..');
+const listen = require('./listen');
 
-var https = require('..')
+const totalRequests = 10;
 
 var ns = process.env.SB_HC_NAMESPACE ? process.env.SB_HC_NAMESPACE.replace(/^"(.*)"$/, '$1') : null;
 var path = process.env.SB_HC_PATH ? process.env.SB_HC_PATH : "a2";
@@ -18,9 +20,6 @@ for (var i = 1024 * 64; i >= 0; i--) {
 }
 
 function sendAndReceive(requestMsg, responseMsg, done) {
-    var totalRequests = 10; // Total requests to send over the test
-    jest.setTimeout(5000 + (totalRequests * 200)); // Expect 5 seconds + 5 requests per second
-
     var requestLength = requestMsg.length;
     var responseLength = responseMsg.length;
     var listenerCount = 0;
@@ -51,14 +50,7 @@ function sendAndReceive(requestMsg, responseMsg, done) {
             });
         });
 
-    // fail we get an error
-    server.listen((err) => {
-        expect(err).toBeUndefined();
-    });
-    // fail if we get an error (we'll always get one if this triggers)
-    server.on('error', (err) => {
-        expect(err).toBeUndefined();
-    });
+    listen(server, done);
     
     /* set up the client */
     var clientUri = https.createRelayHttpsUri(ns, path);
@@ -89,8 +81,6 @@ function sendAndReceive(requestMsg, responseMsg, done) {
                     expect(chunks).toBe(responseMsg);
                     senderCount++;
                     if (listenerCount == totalRequests && senderCount == totalRequests) {
-                        server.close();
-                        jest.clearAllTimers();
                         done();
                     }
                 });

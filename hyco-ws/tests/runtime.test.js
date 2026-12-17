@@ -289,11 +289,9 @@ liveDescribe('RunTimeTests', () => {
                 ws.close();
                 resolve();
             });
+            // Let ws abort the failed HTTP upgrade instead of taking ownership of the response.
             ws.on('error', reject);
-            ws.on('unexpected-response', (req, res) => {
-                reject(new Error('Unexpected response: ' + res.statusCode));
-            });
-        })).rejects.toBeDefined();
+        })).rejects.toThrow(/Unexpected server response: 404/);
     }, LIVE_TEST_TIMEOUT);
 
     // --- ListenerNonExistantHybridConnectionTest ---
@@ -353,10 +351,7 @@ liveDescribe('RunTimeTests', () => {
                 resolve();
             });
             ws.on('error', reject);
-            ws.on('unexpected-response', (req, res) => {
-                reject(new Error('Auth failed: ' + res.statusCode));
-            });
-        })).rejects.toBeDefined();
+        })).rejects.toThrow(/Unexpected server response: 40[13]/);
     }, LIVE_TEST_TIMEOUT);
 
     // --- ListenerShutdownWithPendingAcceptsTest ---

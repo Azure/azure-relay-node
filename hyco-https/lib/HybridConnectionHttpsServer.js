@@ -289,13 +289,20 @@ Server.prototype.listen = function () {
  */
 Server.prototype.close = function(callback) {
   this.closeRequested = true;
+  clearControlChannelIntervals(this);
   // terminate all associated clients
   var error = null;
   try {
     for (var i = 0, l = this.clients.length; i < l; ++i) {
       this.clients[i].close();
     }
-    this.controlChannel.close();
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+      this.emit('close', this);
+    } else {
+      this.controlChannel.close();
+    }
   }
   catch (e) {
     error = e;
@@ -308,6 +315,11 @@ Server.prototype.close = function(callback) {
   }
 }
 
+function clearControlChannelIntervals(server) {
+  clearInterval(server._tokenRenewTimer);
+  clearInterval(server._keepAliveTimer);
+}
+
 /* 
  * create the control channel connection 
  */
@@ -317,7 +329,6 @@ function connectControlChannel(server) {
   var tokenRenewDuration = null;
   var reconnectDelays = [0, 1, 2, 5, 10, 30]; // in seconds
 
-  server._connecting = true;
   if (typeof server.options.token === 'function') {
     // server.options.token is a function, call it periodically to renew the token
     tokenRenewDuration = new moment.duration(1, 'hours');
@@ -333,45 +344,15 @@ function connectControlChannel(server) {
 
   server.controlChannel = new WebSocket(server.listenUri, null, opt);
 
-  // This represents the token renew timer/interval, keep a reference in order to cancel it.
-  var tokenRenewTimer = null;
-
-  // KeepAlive interval to detect half-open connections
-  var keepAliveTimer = null;
-
-  var clearIntervals = function() {
-    clearInterval(tokenRenewTimer);
-    clearInterval(keepAliveTimer);
-  }
-
-  var reconnect = function(server) {
-    // Try connecting again if not already
-    if (!server._connecting) {
-      server._connecting = true;
-      if (server._reconnectDelayIndex < reconnectDelays.length - 1) {
-        server._reconnectDelayIndex++;
-      }
-      setTimeout(() => {
-        connectControlChannel(server);
-      }, reconnectDelays[server._reconnectDelayIndex] * 1000);
-    }
-  }
-
   server.controlChannel.onerror = function(event) {
+    clearControlChannelIntervals(server);
     if (server._events != null && server._events.error != null) {
       server.emit('error', event);
-    }
-    
-    clearIntervals();
-    if (!server.closeRequested) {
-      reconnect(server);
     }
   }
 
   server.controlChannel.onopen = function(event) {
-    server._connecting = false;
     server._reconnectDelayIndex = -1;
-    server.emit('listening');
 
     var keepAliveInterval = null;
     try {
@@ -382,26 +363,32 @@ function connectControlChannel(server) {
       console.log("keepAliveTimeout should be an instance of moment.duration");
     }
     if (keepAliveInterval) {
-      keepAliveTimer = setInterval(function() {
+      server._keepAliveTimer = setInterval(function() {
         try {
           server.controlChannel.pong();
         } catch (e) {
-          server.controlChannel.onclose();
+          server.controlChannel.terminate();
         }
       }, keepAliveInterval);
     }
+    server.emit('listening');
   }
 
   server.controlChannel.onclose = function(event) {
-    // If reconnect fails, onclose will be triggered
-    server._connecting = false;
-    clearIntervals();
-
-    if (!server.closeRequested) {
-      reconnect(server);
-    } else {
+    clearControlChannelIntervals(server);
+    if (server.closeRequested) {
       server.emit('close', server);
+      return;
     }
+
+    // ws emits close even on handshake failure; schedule only one retry per channel.
+    if (server._reconnectDelayIndex < reconnectDelays.length - 1) {
+      server._reconnectDelayIndex++;
+    }
+    server._reconnectTimer = setTimeout(() => {
+      server._reconnectTimer = null;
+      connectControlChannel(server);
+    }, reconnectDelays[server._reconnectDelayIndex] * 1000);
   }
 
   server.controlChannel.onmessage = function(event) {
@@ -439,7 +426,7 @@ function connectControlChannel(server) {
 
   if (tokenRenewDuration) {
     // tokenRenewDuration having a value means server.options.token is a function, renew the token periodically
-    tokenRenewTimer = setInterval(function() {
+    server._tokenRenewTimer = setInterval(function() {
       if (!server.closeRequested) {
         var newToken = server.options.token();
         var renewToken = { 'renewToken' : { 'token' : newToken } };

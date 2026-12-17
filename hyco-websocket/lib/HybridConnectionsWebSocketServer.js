@@ -143,6 +143,7 @@ HybridConnectionsWebSocketServer.prototype.open = function(config) {
 
 HybridConnectionsWebSocketServer.prototype.close = function() {
     this.closeRequested = true;
+    clearInterval(this._tokenRenewTimer);
     if (this.controlChannel) {
         this.controlChannel.close();
     }
@@ -217,33 +218,31 @@ function connectControlChannel(server) {
         headers = { 'ServiceBusAuthorization': token };
     };
 
-    // This represents the token renew timer/interval, keep a reference in order to cancel it.
-    var tokenRenewTimer = null;
-
     var client = new WebSocketClient();
-    client.connect(server.listenUri, null, null, headers);
     client.on('connect', function(connection) {
         server.controlChannel = connection;
-        server.controlChannel.on('error', function(event) {
+        connection.on('error', function(event) {
+            // websocket also emits close after a socket error. Reconnect only there.
+            clearInterval(server._tokenRenewTimer);
             server.emit('error', event);
-            clearInterval(tokenRenewTimer);
-            if (!closeRequested) {
-                connectControlChannel(server);
-            }
         });
 
-        server.controlChannel.on('close', function(event) {
-            clearInterval(tokenRenewTimer);
-            if (!closeRequested) {
-                // reconnect
+        connection.once('close', function() {
+            clearInterval(server._tokenRenewTimer);
+            server.controlChannel = null;
+            if (!server.closeRequested) {
                 connectControlChannel(server);
             } else {
-                server.controlChannel = null;
                 server.emit('close', server);
             }
         });
 
-        server.controlChannel.on('message', function(message) {
+        if (server.closeRequested) {
+            connection.close();
+            return;
+        }
+
+        connection.on('message', function(message) {
             if (message.type === 'utf8') {
                 try {
                     handleControl(server, JSON.parse(message.utf8Data));
@@ -253,6 +252,18 @@ function connectControlChannel(server) {
                 }
             }
         });
+
+        if (tokenRenewDuration) {
+            server._tokenRenewTimer = setInterval(function() {
+                var renewToken = { 'renewToken' : { 'token' : server.config.token() } };
+                connection.send(JSON.stringify(renewToken), function(error) {
+                    if (error) {
+                        console.log('renewToken error: ' + error);
+                    }
+                });
+            }, tokenRenewDuration.asMilliseconds());
+        }
+        server.emit('listening');
     });
 
     client.on('connectFailed', function(event) {
@@ -260,25 +271,7 @@ function connectControlChannel(server) {
         server.emit('error', event);
     });
 
-    if (tokenRenewDuration) {
-        // tokenRenewDuration having a value means server.config.token is a function, renew the token periodically
-        tokenRenewTimer = setInterval(function() {
-            if (!server.closeRequested) {
-                var newToken = server.config.token();
-                console.log('Renewing Token: ' + newToken);
-                var renewToken = { 'renewToken' : { 'token' : newToken } };
-                server.controlChannel.send(
-                    JSON.stringify(renewToken),
-                    function(error) {
-                        if (error) {
-                            console.log('renewToken error: ' + error);
-                        }
-                    }
-                );
-            }
-        },
-        tokenRenewDuration.asMilliseconds());
-    }
+    client.connect(server.listenUri, null, null, headers);
 }
 
 function handleControl(server, message) {

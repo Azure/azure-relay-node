@@ -1,5 +1,6 @@
 var https = require('..');
 const Stream = require('stream');
+const listen = require('./listen');
 
 var ns = process.env.SB_HC_NAMESPACE ? process.env.SB_HC_NAMESPACE.replace(/^"(.*)"$/, '$1') : null;
 var path = process.env.SB_HC_PATH ? process.env.SB_HC_PATH : "a2";
@@ -21,8 +22,6 @@ var over64kbMessage = [];
 for (var j = 64; j >= 0; j--) {
     over64kbMessage.push(kb);
 }
-
-jest.setTimeout(10000);
 
 function streamResponse(preStreamMessage, streamMessage, postStreamMessage, done) {
     var responseExpected = "";
@@ -62,15 +61,7 @@ function streamResponse(preStreamMessage, streamMessage, postStreamMessage, done
         }
     );
 
-    // fail we get an error
-    server.listen((err) => {
-        expect(err).toBeUndefined();
-    });
-
-    // fail if we get an error (we'll always get one if this triggers)
-    server.on('error', (err) => {
-        expect(err).toBeUndefined();
-    });
+    listen(server, done);
 
     server.on('listening', () => {
         https.get({
@@ -92,8 +83,6 @@ function streamResponse(preStreamMessage, streamMessage, postStreamMessage, done
             res.on('end', () => {
                 expect(chunks.length).toBe(Buffer.byteLength(responseExpected));
                 expect(chunks).toBe(responseExpected);
-                server.close();
-                jest.clearAllTimers();
                 done();
             });
         }).on('error', (e) => {

@@ -21,8 +21,8 @@
   },
   "scripts": {
     "test": "jest --runInBand --config ./jest.config.js --detectOpenHandles",
-    "test:unit": "jest --runInBand --config ./jest.config.js --testPathPattern=\"(connectionStringBuilder|parameterValidation)\"",
-    "test:live": "jest --runInBand --forceExit --config ./jest.config.js --testPathPattern=\"(runtime|webSocket|hybridRequest)\""
+    "test:unit": "jest --runInBand --config ./jest.config.js --testPathPatterns=\"(connectionStringBuilder|parameterValidation)\"",
+    "test:live": "jest --runInBand --config ./jest.config.js --testPathPatterns=\"(runtime|webSocket|hybridRequest)\""
   },
   "dependencies": {
     "moment": "^2.31.0",

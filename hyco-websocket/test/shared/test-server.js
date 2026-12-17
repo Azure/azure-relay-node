@@ -1,40 +1,38 @@
-var WebSocket = require('../../');
-var WebSocketServer = require('../../lib/HybridConnectionsWebSocketServer');
+// Copyright (c) Microsoft Corporation. All rights reserved.
+// Licensed under the MIT license.
 
-var wsServer;
+'use strict';
 
-function prepare(callback) {
-  if (typeof(callback) !== 'function') { callback = function() {}; }
+const http = require('http');
+const { once } = require('events');
+const WebSocket = require('../..');
 
-  var ns = process.env.RELAY_NAMESPACE;
-  var path = process.env.RELAY_PATH;
-  var keyrule = process.env.RELAY_KEYRULE;
-  var key = process.env.RELAY_KEY;
+module.exports = function useTestServer() {
+    let httpServer;
+    const fixture = {
+        async openRequest() {
+            const client = new WebSocket.client();
+            const pending = once(fixture.server, 'request');
+            client.connect(fixture.url, 'test');
+            const [request] = await pending;
+            return { client, request };
+        }
+    };
 
-  var uri = WebSocket.createRelayListenUri(ns, path);
+    beforeEach(async () => {
+        httpServer = http.createServer();
+        fixture.server = new WebSocket.server({ httpServer });
+        httpServer.listen(0, '127.0.0.1');
+        await once(httpServer, 'listening');
+        fixture.url = `ws://127.0.0.1:${httpServer.address().port}/`;
+    });
 
-  wsServer = new WebSocketServer({
-    server : uri,
-    token: WebSocket.createRelayToken(uri, keyrule, key),
-    autoAcceptConnections: false,
-    maxReceivedFrameSize: 64*1024*1024,   // 64MiB
-    maxReceivedMessageSize: 64*1024*1024, // 64MiB
-    fragmentOutgoingMessages: false,
-    keepalive: false,
-    disableNagleAlgorithm: false
-  });
-}
+    afterEach(async () => {
+        fixture.server.shutDown();
+        const closed = once(httpServer, 'close');
+        httpServer.close();
+        await closed;
+    });
 
-function stopServer() {
-  try {
-    wsServer.shutDown();
-  }
-  catch (e) {
-    console.warn('stopServer threw', e);
-  }
-}
-
-module.exports = {
-  prepare: prepare,
-  stopServer: stopServer
+    return fixture;
 };

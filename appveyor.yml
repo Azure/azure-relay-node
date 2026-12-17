@@ -8,7 +8,7 @@ environment:
   SB_HC_PATH:
     secure: 6w40hsFa1GyAflELGGJaCg==
   matrix:
-    - nodejs_version: "8"
+    - nodejs_version: "24"
 
 init:
   # debugging Appveyor build. More info:
@@ -27,6 +27,13 @@ cache:
   - "%LOCALAPPDATA%\\Yarn"
 
 test_script:
+  - ps: |
+      if (-not $env:RELAY_NAMESPACE) {
+        $env:RELAY_NAMESPACE = $env:SB_HC_NAMESPACE
+        $env:RELAY_PATH = $env:SB_HC_PATH
+        $env:RELAY_KEYRULE = $env:SB_HC_KEYRULE
+        $env:RELAY_KEY = $env:SB_HC_KEY
+      }
   - yarn jest --color --runInBand
 
 # Don't actually build.

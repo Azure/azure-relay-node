@@ -51,6 +51,48 @@ const validHeaders = {
     'Sec-WebSocket-Version': '13'
 };
 
+describe('control channel shutdown', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    test('stops token renewal and keep-alive before the peer acknowledges close', () => {
+        const server = createListeningServer({
+            token: () => 'token',
+            keepAliveTimeout: { asMilliseconds: () => 1000 }
+        });
+        server.controlChannel.onopen();
+        expect(jest.getTimerCount()).toBe(2);
+
+        server.close();
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test('cancels a pending reconnect when the listener is closed', () => {
+        const server = createListeningServer();
+        server.controlChannel.onopen();
+        server.controlChannel.onclose();
+        const closed = jest.fn();
+        server.on('close', closed);
+
+        server.close();
+        jest.runOnlyPendingTimers();
+        expect(WebSocket.instances).toHaveLength(1);
+        expect(closed).toHaveBeenCalledTimes(1);
+    });
+
+    test('an error followed by close schedules only one reconnect', () => {
+        const server = createListeningServer();
+        server.controlChannel.onopen();
+        server.controlChannel.onerror(new Error('connection lost'));
+        server.controlChannel.onclose();
+
+        jest.runOnlyPendingTimers();
+        expect(WebSocket.instances).toHaveLength(2);
+        expect(server.controlChannel).toBe(WebSocket.instances[1]);
+        server.close();
+    });
+});
+
 describe('control channel WebSocket accept', () => {
     test.each([
         ['without extensions', {}],

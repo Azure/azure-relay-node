@@ -2,7 +2,7 @@
   "author": "Microsoft Corporation",
   "name": "hyco-https",
   "description": "HTTP with Azure Relay Hybrid Connections",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "license": "MIT",
   "main": "index.js",
   "homepage": "https://docs.microsoft.com/en-us/azure/service-bus-relay/",
@@ -22,6 +22,6 @@
     "jest": "^30.4.2"
   },
   "scripts": {
-    "test": "jest"
+    "test": "jest --runInBand"
   }
 }
